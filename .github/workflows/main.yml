@@ -1,5 +1,5 @@
 
-name: NOVA OS - Fast Build
+name: NOVA OS - Build
 
 on:
   workflow_dispatch:
@@ -17,18 +17,8 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - name: Checkout
+      - name: Checkout NOVA OS
         uses: actions/checkout@v4
-
-      - name: Cache APT packages
-        uses: actions/cache@v4
-        with:
-          path: |
-            /var/cache/apt/archives
-            /var/lib/apt/lists
-          key: nova-apt-${{ runner.os }}-${{ hashFiles('**/main.yml') }}
-          restore-keys: |
-            nova-apt-${{ runner.os }}-
 
       - name: Install build tools
         run: |
@@ -44,7 +34,27 @@ jobs:
             dosfstools \
             ca-certificates
 
-      - name: Configure NOVA
+      - name: Remove old Ubuntu repositories
+        run: |
+          mkdir -p config
+          find config -type f -print0 |
+          while IFS= read -r -d '' file; do
+            if grep -qiE 'ubuntu\.com|precise' "$file"; then
+              echo "Removing outdated repository file: $file"
+              rm -f "$file"
+            fi
+          done
+
+          if grep -RniE 'ubuntu\.com|precise' config; then
+            echo "ERROR: Old Ubuntu repository still exists."
+            exit 1
+          fi
+
+      - name: Clean previous build
+        run: |
+          sudo lb clean --purge || true
+
+      - name: Configure Debian Trixie
         run: |
           sudo lb config noauto \
             --distribution trixie \
@@ -54,14 +64,25 @@ jobs:
             --mirror-bootstrap https://deb.debian.org/debian \
             --mirror-chroot https://deb.debian.org/debian \
             --mirror-binary https://deb.debian.org/debian \
+            --mirror-bootstrap-security https://security.debian.org/debian-security \
+            --mirror-chroot-security https://security.debian.org/debian-security \
+            --mirror-binary-security https://security.debian.org/debian-security \
             --apt-recommends false \
             --bootappend-live "boot=live components username=nova hostname=nova-os locales=en_US.UTF-8 keyboard-layouts=us"
+
+      - name: Verify repositories
+        run: |
+          if grep -RniE 'ubuntu\.com|precise' config; then
+            echo "ERROR: Ubuntu repository still found."
+            exit 1
+          fi
+          echo "Debian Trixie configuration ready."
 
       - name: Build NOVA OS
         run: |
           sudo lb build
 
-      - name: Upload ISO
+      - name: Upload NOVA ISO
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-OS-ISO
