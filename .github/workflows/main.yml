@@ -34,25 +34,26 @@ jobs:
             dosfstools \
             ca-certificates
 
-      - name: Remove old Ubuntu repositories
-        run: |
-          mkdir -p config
-          find config -type f -print0 |
-          while IFS= read -r -d '' file; do
-            if grep -qiE 'ubuntu\.com|precise' "$file"; then
-              echo "Removing outdated repository file: $file"
-              rm -f "$file"
-            fi
-          done
-
-          if grep -RniE 'ubuntu\.com|precise' config; then
-            echo "ERROR: Old Ubuntu repository still exists."
-            exit 1
-          fi
-
-      - name: Clean previous build
+      - name: Clean old live-build configuration
         run: |
           sudo lb clean --purge || true
+          rm -f config/binary config/bootstrap config/chroot config/common config/source
+
+      - name: Remove stale Ubuntu repository entries
+        run: |
+          if [ -d config/archives ]; then
+            while IFS= read -r -d '' file; do
+              if grep -qiE 'ubuntu\.com|precise' "$file"; then
+                echo "Removing stale repository file: $file"
+                rm -f "$file"
+              fi
+            done < <(find config/archives -type f -print0)
+          fi
+
+          if grep -RniE 'ubuntu\.com|precise' config; then
+            echo "ERROR: Ubuntu repository reference remains in config/."
+            exit 1
+          fi
 
       - name: Configure Debian Trixie
         run: |
@@ -60,23 +61,25 @@ jobs:
             --distribution trixie \
             --architectures amd64 \
             --binary-images iso-hybrid \
+            --debian-installer live \
             --archive-areas "main contrib non-free non-free-firmware" \
             --mirror-bootstrap https://deb.debian.org/debian \
             --mirror-chroot https://deb.debian.org/debian \
             --mirror-binary https://deb.debian.org/debian \
-            --mirror-bootstrap-security https://security.debian.org/debian-security \
             --mirror-chroot-security https://security.debian.org/debian-security \
             --mirror-binary-security https://security.debian.org/debian-security \
             --apt-recommends false \
             --bootappend-live "boot=live components username=nova hostname=nova-os locales=en_US.UTF-8 keyboard-layouts=us"
 
-      - name: Verify repositories
+      - name: Verify generated configuration
         run: |
+          echo "Checking generated live-build configuration..."
           if grep -RniE 'ubuntu\.com|precise' config; then
-            echo "ERROR: Ubuntu repository still found."
+            echo "ERROR: Ubuntu repository reference found after configuration."
             exit 1
           fi
-          echo "Debian Trixie configuration ready."
+          grep -Rni 'trixie' config
+          echo "Configuration checks passed."
 
       - name: Build NOVA OS
         run: |
