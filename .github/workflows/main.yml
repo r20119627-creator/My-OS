@@ -34,9 +34,25 @@ jobs:
             dosfstools \
             ca-certificates
 
-      - name: Configure NOVA OS
+      - name: Configure Debian Trixie
         run: |
-          sudo lb config
+          sudo lb config noauto \
+            --distribution trixie \
+            --architectures amd64 \
+            --binary-image iso-hybrid \
+            --debian-installer live \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --mirror-bootstrap https://deb.debian.org/debian \
+            --mirror-chroot https://deb.debian.org/debian \
+            --mirror-binary https://deb.debian.org/debian \
+            --bootappend-live "boot=live components username=nova hostname=nova-os locales=en_US.UTF-8 keyboard-layouts=us" \
+            --apt-recommends true \
+            --memtest none
+
+      - name: Verify Debian configuration
+        run: |
+          cat config/bootstrap
+          grep -q 'LB_DISTRIBUTION="trixie"' config/bootstrap
 
       - name: Build NOVA OS
         run: |
